@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from backend.app.calculator import calculate_cost
+from app.calculator import calculate_cost
 
 
 @pytest.mark.parametrize(

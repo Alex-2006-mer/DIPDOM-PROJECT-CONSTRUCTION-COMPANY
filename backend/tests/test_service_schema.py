@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.app.schemas import ServiceCreate
+from app.schemas import ServiceCreate
 
 
 def tests_service_rejects_zero_price():
