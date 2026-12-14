@@ -22,3 +22,4 @@ out/
 *.key
 /stroyprofi_backup.sql
 /backend/uploads/
+/.venv311/
