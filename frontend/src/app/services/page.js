@@ -1,29 +1,45 @@
-async function getServices() {
-  const apiUrl = process.env.INTERNAL_API_URL || 'http://localhost:8000';
-  const res = await fetch(`${apiUrl}/api/services`, { cache: 'no-store' });
-  if (!res.ok) return [];
-  return res.json();
-}
+import ServiceCard from '../components/ServiceCard';
+import DataState from '../components/DataState';
+import CatalogSection from '../components/CatalogSection';
+import styles from '../components/catalog.module.css';
 
-export default async function ServicesPage() {
-  const services = await getServices();
+function Services({ services, selected }) {
+  const categories = [...new Set(services.map(service => service.category))]
+    .sort((a, b) => a.localeCompare(b, 'ru'));
+  const visible = selected
+    ? services.filter(service => service.category === selected)
+    : services;
 
   return (
-    <div>
-      <h1>Каталог услуг</h1>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '24px' }}>
-        {services.map((srv) => (
-          <div key={srv.id} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
-            <img src={srv.image_url} alt={srv.title} style={{ width: '100%', height: '180px', objectFit: 'cover' }} />
-            <div style={{ padding: '16px' }}>
-              <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: 'bold' }}>{srv.category}</span>
-              <h3 style={{ margin: '8px 0' }}>{srv.title}</h3>
-              <p style={{ fontSize: '14px', color: '#475569' }}>{srv.description}</p>
-              <p style={{ fontWeight: 'bold' }}>Базовый тариф: от {Number(srv.price_per_unit).toLocaleString('ru-RU')} руб./{srv.unit}</p>
-            </div>
-          </div>
+    <>
+      <nav aria-label="Категории услуг" className={styles.filters}>
+        <a href="/services" aria-current={!selected ? 'page' : undefined}>Все категории</a>
+        {categories.map(category => (
+          <a key={category} href={`/services?category=${encodeURIComponent(category)}`}
+            aria-current={selected === category ? 'page' : undefined}>
+            {category}
+          </a>
         ))}
-      </div>
-    </div>
+      </nav>
+      {visible.length ? (
+        <div className={styles.grid}>
+          {visible.map(service => <ServiceCard key={service.id} service={service} full />)}
+        </div>
+      ) : (
+        <DataState>В этой категории нет услуг. Выберите другую категорию.</DataState>
+      )}
+    </>
+  );
+}
+
+export default function ServicesPage({ searchParams }) {
+  const selected = typeof searchParams.category === 'string' ? searchParams.category : '';
+  return (
+    <CatalogSection title="Наши услуги" path="/api/services"
+      description="Выберите вид работ и перейдите к расчёту стоимости по тарифу за единицу."
+      loading="Загружаем услуги…" empty="В каталоге пока нет услуг."
+      failure="Не удалось загрузить услуги.">
+      {services => <Services services={services} selected={selected} />}
+    </CatalogSection>
   );
 }
