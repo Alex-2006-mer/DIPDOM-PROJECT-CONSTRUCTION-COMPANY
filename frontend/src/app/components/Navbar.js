@@ -1,66 +1,67 @@
 'use client';
 
-
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import SiteLinks from './SiteLinks';
 
 export default function Navbar() {
-    const { user, loading, logout } = useAuth();
-  return (
-    <header style={{ background: '#1e293b', color: '#fff', padding: '16px 32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <Link href="/" style={{ color: '#fff', fontWeight: 'bold', fontSize: '20px', textDecoration: 'none' }}>
-        СтройПрофи Москва
+  const { user, loading, logout } = useAuth();
+  const current = usePathname();
+  const [open, setOpen] = useState(false);
+  const toggle = useRef(null);
+  const close = () => setOpen(false);
+
+  useEffect(() => { setOpen(false); }, [current]);
+
+  function handleKey(event) {
+    if (open && event.key === 'Escape') {
+      close();
+      toggle.current.focus();
+    }
+  }
+
+  function accountLink(href, title, className) {
+    return (
+      <Link href={href} className={className} onClick={close}
+        aria-current={current === href ? 'page' : undefined}>
+        {title}
       </Link>
-      <nav style={{display: 'flex', gap: '20px', alignItems: 'center', flexWrap: 'wrap'}}>
-        <Link href="/" style={{ color: '#e2e8f0', textDecoration: 'none' }}>Главная</Link>
-        <Link href="/services" style={{ color: '#e2e8f0', textDecoration: 'none' }}>Услуги</Link>
-        <Link href="/calculator" style={{ color: '#fbbf24', fontWeight: 'bold', textDecoration: 'none' }}>Калькулятор</Link>
-        <Link href="/portfolio" style={{ color: '#e2e8f0', textDecoration: 'none' }}>Портфолио</Link>
-        {user?.role === 'admin' && (<Link href="/admin" style={{color: '#94a3b8', textDecoration: 'none'}}>Админ-панель</Link>)}
+    );
+  }
+
+  return (
+    <header className="site-header" onKeyDown={handleKey}>
+      <div className="container header-row">
+        <Link className="brand" href="/" onClick={close}>
+          СтройПрофи <span>Москва</span>
+        </Link>
+        <button type="button" ref={toggle} className="button button-outline menu-toggle"
+          aria-expanded={open} aria-controls="site-menu" onClick={() => setOpen(!open)}>
+          {open ? 'Закрыть' : 'Меню'}
+        </button>
+        <nav id="site-menu" aria-label="Основная навигация" className={open ? 'is-open' : ''}>
+          <SiteLinks current={current} onNavigate={close} />
           {!loading && (
-            user ? (
+            <div className="account">
+              {user ? (
                 <>
-                    <span style={{ color: '#fbbf24' }}>
-                        {user.name}
-                    </span>
-
-                    <button
-                        onClick={logout}
-                        style={{
-                            background: '#dc2626',
-                            color: '#fff',
-                            border: 'none',
-                            borderRadius: '6px',
-                            padding: '8px 16px',
-                            cursor: 'pointer'
-                        }}
-                    >
-                        Выйти
-                    </button>
+                  {user.role === 'admin' && accountLink('/admin', 'Админ-панель')}
+                  <span className="user-name">{user.name}</span>
+                  <button type="button" className="button button-outline"
+                    onClick={() => { close(); logout(); }}>Выйти</button>
                 </>
-            ) : (
+              ) : (
                 <>
-                    <Link href="/login" style={{
-                        color: '#e2e8f0',
-                        textDecoration: 'none'
-                    }}>
-                        Войти
-                    </Link>
-
-                    <Link href="/register" style={{
-                        background: '#fbbf24',
-                        color: '#1e293b',
-                        padding: '8px 16px',
-                        borderRadius: '6px',
-                        textDecoration: 'none',
-                        fontWeight: 'bold'
-                    }}>
-                        Регистрация
-                    </Link>
+                  {accountLink('/login', 'Войти')}
+                  {accountLink('/register', 'Регистрация', 'button')}
                 </>
-            )
-        )}
-      </nav>
+              )}
+            </div>
+          )}
+        </nav>
+      </div>
     </header>
   );
 }

@@ -1,0 +1,54 @@
+.layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(16px, 3vw, 36px);
+}
+.sidebar {
+  display: grid;
+  gap: 6px;
+  background: var(--surface);
+  padding: 16px;
+  border-radius: var(--radius);
+}
+.sidebar strong, .sidebar a { padding: 10px; }
+.sidebar button {
+  justify-content: start;
+  color: var(--text);
+  background: transparent;
+  padding-inline: 10px;
+}
+.sidebar button:hover { background: white; }
+.sidebar button[aria-current] { background: var(--primary); color: white; }
+.panel { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.panel h1 { font-size: 1.875rem; margin: 0; }
+.panel h2 { font-size: 1.25rem; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.actions > * { min-width: 0; max-width: 100%; }
+.scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.scroll table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: .9375rem; }
+.scroll th, .scroll td { padding: 14px 12px; text-align: left; vertical-align: top; }
+.scroll th { background: var(--surface); }
+.scroll tr + tr { border-top: 1px solid var(--border); }
+.scroll td { min-width: 90px; max-width: 300px; }
+.scroll small { display: block; color: var(--muted); font-size: .875rem; }
+.scroll button { padding-inline: 12px; font-size: .9rem; }
+.fields, .details { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.fields { padding: 0; margin: 0; border: 0; min-width: 0; }
+.preview { width: 240px; max-height: 200px; object-fit: contain; }
+.entry {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.entry > :first-child { border-radius: var(--radius); }
+@media (max-width: 640px) {
+  .entry { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px; }
+  .sidebar strong, .sidebar a { grid-column: 1 / -1; }
+  .sidebar button { justify-content: center; }
+}

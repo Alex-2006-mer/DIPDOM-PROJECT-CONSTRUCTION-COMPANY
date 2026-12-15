@@ -1,0 +1,39 @@
+:global(.card).item {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.photo {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  max-height: 280px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+div.photo {
+  aspect-ratio: auto;
+  min-height: 72px;
+}
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: clamp(16px, 2vw, 24px);
+  gap: 12px;
+}
+.body h3, .body p { margin: 0; }
+.body h2 { margin: 0; font-size: 1.25rem; }
+.description { white-space: pre-line; }
+.body p, .category { color: var(--muted); }
+.category { font-size: .875rem; }
+.summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.body strong { margin-top: auto; padding-top: 8px; }
