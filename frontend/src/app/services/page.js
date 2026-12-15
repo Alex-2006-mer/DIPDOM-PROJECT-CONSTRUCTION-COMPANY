@@ -32,8 +32,9 @@ function Services({ services, selected }) {
   );
 }
 
-export default function ServicesPage({ searchParams }) {
-  const selected = typeof searchParams.category === 'string' ? searchParams.category : '';
+export default async function ServicesPage({ searchParams }) {
+  const params = await searchParams;
+  const selected = typeof params.category === 'string' ? params.category : '';
   return (
     <CatalogSection title="Наши услуги" path="/api/services"
       description="Выберите вид работ и перейдите к расчёту стоимости по тарифу за единицу."

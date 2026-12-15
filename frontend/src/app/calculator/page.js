@@ -18,12 +18,13 @@ async function ServiceSelection({ requested }) {
   return <Calculator key={JSON.stringify(requested)} services={services} initialId={selected?.id} />;
 }
 
-export default function CalculatorPage({ searchParams }) {
+export default async function CalculatorPage({ searchParams }) {
+  const params = await searchParams;
   return (
     <>
       <h1>Калькулятор стоимости работ</h1>
       <Suspense fallback={<DataState>Загружаем услуги…</DataState>}>
-        <ServiceSelection requested={searchParams.service_id} />
+        <ServiceSelection requested={params.service_id} />
       </Suspense>
     </>
   );
