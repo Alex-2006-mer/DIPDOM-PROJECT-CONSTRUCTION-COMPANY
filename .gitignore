@@ -23,3 +23,5 @@ out/
 /stroyprofi_backup.sql
 /backend/uploads/
 /.venv311/
+
+/uploads/
