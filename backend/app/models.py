@@ -46,7 +46,7 @@ class Application(Base):
     phone = Column(String(30), nullable=False)
     email = Column(String(100), nullable=True)
     description = Column(Text, nullable=False)
-    estimated_cost = Column(Float, nullable=True)
+    estimated_cost = Column(Numeric(20, 2), nullable=True)
     status = Column(String(30), default="Новая заявка")
     created_at = Column(DateTime, default=datetime.utcnow)
     project = relationship("Project", back_populates="application", uselist=False)

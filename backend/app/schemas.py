@@ -120,7 +120,7 @@ class ApplicationOut(BaseModel):
     unit: str | None = None
     status: str
     created_at: datetime
-    estimated_cost: float | None = None
+    estimated_cost: Decimal | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
