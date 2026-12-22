@@ -16,12 +16,16 @@ def test_unpublished_project_hidden(client, project):
     assert project["id"] not in project_ids
 
 
-def test_publish_project(client, project, admin_headers):
+def test_publish_project(client, project, admin_headers, image_file):
+    uploaded = client.post("/api/admin/upload", headers=admin_headers,
+                           files={"file": ("project.jpg", image_file, "image/jpeg")})
+    assert uploaded.status_code == 201
     response = client.patch(
         f"/api/admin/projects/{project['id']}",
         headers=admin_headers,
         json={
-            "is_published": True
+            "is_published": True,
+            "image_url": uploaded.json()["image_url"]
         }
     )
 

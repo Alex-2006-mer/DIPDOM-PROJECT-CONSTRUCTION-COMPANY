@@ -40,6 +40,22 @@ def test_application_keeps_service_snapshot(client, service, db):
     assert item.quantity == Decimal("12.50")
 
 
+def test_application_cost_is_exact_decimal(client, service, db):
+    response = make_application(client, service["id"], 12.5)
+    assert response.status_code == 200
+    item = db.get(Application, response.json()["id"])
+    expected = Decimal(str(service["price_per_unit"])) * Decimal("12.5")
+    assert item.estimated_cost == expected.quantize(Decimal("0.01"))
+    assert isinstance(item.estimated_cost, Decimal)
+
+
+def test_project_update_rejects_explicit_null_for_required_fields(client, project, admin_headers):
+    for field in ("title", "description", "is_published"):
+        response = client.patch(f"/api/admin/projects/{project['id']}", headers=admin_headers,
+                                json={field: None})
+        assert response.status_code == 422
+
+
 def test_completed_application_creates_one_project(client, service, admin_headers, db):
     app_id = make_application(client, service["id"], 20).json()["id"]
     assert finish(client, app_id, admin_headers).status_code == 200
@@ -99,12 +115,13 @@ def test_publication_requires_confirmation_and_complete_data(client, service, ad
     assert response.status_code == 422
 
 
-def test_publish_unpublish_and_public_api_is_sanitized(client, service, admin_headers):
+def test_publish_unpublish_and_public_api_is_sanitized(client, service, admin_headers, image_file):
     app_id = make_application(client, service["id"], 10).json()["id"]
     finish(client, app_id, admin_headers)
     project = client.get("/api/admin/projects", headers=admin_headers).json()[0]
+    image_url = upload_project_image(client, admin_headers, image_file)
     updated = client.patch(f"/api/admin/projects/{project['id']}", headers=admin_headers,
-        json={"location": "Москва", "image_url": "/uploads/a.jpg", "is_published": True,
+        json={"location": "Москва", "image_url": image_url, "is_published": True,
               "public_description_checked": True}).json()
     public = client.get("/api/projects").json()[0]
     assert public["id"] == updated["id"]
@@ -155,6 +172,32 @@ def test_project_image_path_must_be_existing_upload(client, service, admin_heade
     for image_url in ("https://example.com/image.jpg", "/uploads/missing.jpg", "/uploads/../secret.jpg", "/uploads/nested/image.jpg"):
         response = add_project_image(client, project["id"], admin_headers, image_url)
         assert response.status_code == 422
+
+
+def test_publication_rejects_broken_gallery_image(client, service, admin_headers, image_file, db):
+    app_id = make_application(client, service["id"], 10).json()["id"]
+    finish(client, app_id, admin_headers)
+    project = client.get("/api/admin/projects", headers=admin_headers).json()[0]
+    valid_url = upload_project_image(client, admin_headers, image_file, "valid.jpg")
+    add_project_image(client, project["id"], admin_headers, valid_url)
+    db.add(ProjectImage(project_id=project["id"], image_url="/uploads/missing-gallery.jpg", is_cover=False, sort_order=1))
+    db.commit()
+    response = client.patch(f"/api/admin/projects/{project['id']}", headers=admin_headers,
+                            json={"location": "Москва", "is_published": True,
+                                  "public_description_checked": True})
+    assert response.status_code == 422
+
+
+def test_project_lists_include_gallery_without_lazy_queries(client, service, admin_headers, image_file):
+    app_id = make_application(client, service["id"], 10).json()["id"]
+    finish(client, app_id, admin_headers)
+    project = client.get("/api/admin/projects", headers=admin_headers).json()[0]
+    first = upload_project_image(client, admin_headers, image_file, "list-one.jpg")
+    second = upload_project_image(client, admin_headers, image_file, "list-two.jpg")
+    add_project_image(client, project["id"], admin_headers, first)
+    add_project_image(client, project["id"], admin_headers, second)
+    admin = client.get("/api/admin/projects", headers=admin_headers)
+    assert admin.status_code == 200 and len(admin.json()[0]["images"]) == 2
 
 
 def test_deleting_last_draft_image_clears_legacy_cover_and_blocks_publish(

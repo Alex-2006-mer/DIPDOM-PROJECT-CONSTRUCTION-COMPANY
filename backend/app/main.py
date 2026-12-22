@@ -8,7 +8,7 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.security import (hash_password, verify_password, create_access_token)
@@ -70,7 +70,7 @@ def list_services(db: Session = Depends(get_db)):
           response_model=List[schemas.PublicProjectOut],
          )
 def list_projects(db: Session = Depends(get_db)):
-    projects = db.query(models.Project).filter(models.Project.is_published.is_(True)).all()
+    projects = db.scalars(select(models.Project).options(selectinload(models.Project.images)).where(models.Project.is_published.is_(True))).all()
     result = []
     for project in projects:
         output = schemas.PublicProjectOut.model_validate(project)
@@ -276,7 +276,7 @@ def admin_update_status(app_id: int,
     dependencies=[Depends(require_admin)],
 )
 def admin_list_projects(db: Session = Depends(get_db)):
-    query = select(models.Project).order_by(models.Project.id.desc())
+    query = select(models.Project).options(selectinload(models.Project.images)).order_by(models.Project.id.desc())
 
     return db.scalars(query).all()
 
@@ -309,12 +309,19 @@ def update_projects(project_id: int,
         raise HTTPException(status_code=404, detail="Проект не найден")
 
     changes = payload.model_dump(exclude_unset=True)
+    for field in ("title", "description", "is_published"):
+        if field in changes and changes[field] is None:
+            raise HTTPException(status_code=422, detail=f"Поле {field} не может быть null")
     for field, value in changes.items():
         setattr(item, field, value)
     if item.is_published:
         if item.application_id and not payload.public_description_checked:
             raise HTTPException(status_code=422, detail="Подтвердите проверку публичного описания и адреса")
-        if not item.title or not item.description or not item.location or (not item.images and not item.image_url):
+        all_images_valid = all(_stored_image_exists(image.image_url) for image in item.images)
+        stored_images = [image for image in item.images if _stored_image_exists(image.image_url)]
+        legacy_exists = bool(item.image_url and _stored_image_exists(item.image_url))
+        if (not item.title or not item.description or not item.location
+                or not all_images_valid or (not stored_images and not legacy_exists)):
             raise HTTPException(status_code=422, detail="Для публикации нужны название, описание, адрес и фотография")
         if item.unit in ("м³", "пог. м", "шт."):
             valid_volume = item.quantity is not None
@@ -325,6 +332,13 @@ def update_projects(project_id: int,
     db.commit()
     db.refresh(item)
     return item
+
+def _stored_image_exists(image_url: str | None) -> bool:
+    if not image_url or not image_url.startswith("/uploads/"):
+        return False
+    name = image_url.removeprefix("/uploads/")
+    path = (uploads.UPLOAD_DIR / name).resolve()
+    return Path(name).name == name and path.parent == uploads.UPLOAD_DIR.resolve() and path.is_file()
 
 @app.post("/api/admin/projects/{project_id}/images", response_model=schemas.ProjectImageOut,
           dependencies=[Depends(require_admin)], status_code=201)
