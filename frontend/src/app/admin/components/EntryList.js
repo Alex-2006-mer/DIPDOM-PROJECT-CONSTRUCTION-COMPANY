@@ -4,7 +4,7 @@ import { useAction, useList } from '../useAdmin';
 import ListState from './ListState';
 import styles from '../admin.module.css';
 
-export default function EntryList({ path, source = path, Form, addLabel, empty, children }) {
+export default function EntryList({ path, source = path, Form, addLabel, empty, children, imageForEntry, toolbar, filter }) {
   const list = useList(source);
   const action = useAction();
   const [editing, setEditing] = useState(undefined);
@@ -43,6 +43,8 @@ export default function EntryList({ path, source = path, Form, addLabel, empty, 
     <Form entry={editing} path={path} onSave={save} onCancel={() => edit(undefined)} />
   );
 
+  const visibleItems = list.items?.filter(filter || (() => true));
+
   return (
     <>
       <div className={styles.actions}>
@@ -50,13 +52,14 @@ export default function EntryList({ path, source = path, Form, addLabel, empty, 
       </div>
       {notice && <div role="status">{notice}</div>}
       {action.error && <div role="alert">{action.error}</div>}
+      {toolbar}
       <ListState list={list} empty={empty}>
-        {list.items?.map(entry => (
+        {visibleItems?.length ? visibleItems.map(entry => (
           <article key={entry.id} className={`card ${styles.entry}`}>
-            <ContentImage src={entry.image_url} alt={entry.title} />
+            <ContentImage src={imageForEntry ? imageForEntry(entry) : entry.image_url} alt={entry.title} />
             <div className={styles.details}>
               <h2>{entry.title}</h2>
-              {children(entry, patch, action.busy)}
+              {children(entry, patch, action.busy, list.reload)}
               <div>{entry.description}</div>
               <div className={styles.actions}>
                 <button type="button" disabled={action.busy} onClick={() => edit(entry)}>Изменить</button>
@@ -65,7 +68,7 @@ export default function EntryList({ path, source = path, Form, addLabel, empty, 
               </div>
             </div>
           </article>
-        ))}
+        )) : list.items ? <p role="status">Проекты не найдены</p> : null}
       </ListState>
     </>
   );

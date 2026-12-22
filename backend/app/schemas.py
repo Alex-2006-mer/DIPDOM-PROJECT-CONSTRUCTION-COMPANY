@@ -28,22 +28,41 @@ class ServiceOut(ServiceCreate):
 
 
 class ProjectCreate(BaseModel):
-    title: str
-    location: str
-    area_sqm: float
-    description: str
-    image_url: str
+    title: str = Field(..., min_length=3, max_length=150)
+    location: str | None = Field(default=None, max_length=150)
+    area_sqm: float | None = Field(default=None, gt=0)
+    description: str = Field(..., min_length=5)
+    image_url: str | None = None
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    unit: Literal["м²", "м³", "пог. м", "шт."] | None = None
 
 
 class ProjectOut(BaseModel):
     id: int
     title: str
-    location: str
-    area_sqm: float
+    location: str | None
+    area_sqm: float | None
     description: str
-    image_url: str
+    image_url: str | None
+    application_id: int | None = None
+    quantity: Decimal | None = None
+    unit: str | None = None
     is_published: bool
+    images: list["ProjectImageOut"] = []
 
+    model_config = ConfigDict(from_attributes=True)
+
+class PublicProjectOut(BaseModel):
+    id: int
+    title: str
+    location: str | None
+    area_sqm: float | None
+    description: str
+    image_url: str | None
+    quantity: Decimal | None = None
+    unit: str | None = None
+    is_published: bool
+    images: list["ProjectImageOut"] = []
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -53,7 +72,17 @@ class ProjectUpdate(BaseModel):
     area_sqm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     description: str | None = Field(default=None, min_length=5)
     image_url: str | None = Field(default=None, min_length=1, max_length=255)
+    quantity: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    unit: Literal["м²", "м³", "пог. м", "шт."] | None = None
     is_published: bool | None = None
+    public_description_checked: bool = False
+
+class ProjectImageOut(BaseModel):
+    id: int
+    image_url: str
+    is_cover: bool
+    sort_order: int
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ApplicationCreate(BaseModel):
@@ -87,6 +116,8 @@ class ApplicationOut(BaseModel):
     description: str
     service_id: int | None = None
     quantity: Decimal | None = None
+    service_title: str | None = None
+    unit: str | None = None
     status: str
     created_at: datetime
     estimated_cost: float | None = None

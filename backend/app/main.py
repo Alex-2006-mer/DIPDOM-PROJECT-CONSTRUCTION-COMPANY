@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from .rate_limit import limiter
@@ -8,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.security import (hash_password, verify_password, create_access_token)
 from app.dependencies import get_current_user, require_admin, get_optional_current_user
@@ -16,6 +17,7 @@ from .calculator import calculate_cost
 from . import models, schemas
 from .database import get_db
 from .uploads import UPLOAD_DIR, save_image
+from . import uploads
 
 
 app = FastAPI(title="СтройПрофи Москва API")
@@ -65,10 +67,19 @@ def list_services(db: Session = Depends(get_db)):
 
 
 @app.get("/api/projects",
-         response_model=List[schemas.ProjectOut],
+          response_model=List[schemas.PublicProjectOut],
          )
 def list_projects(db: Session = Depends(get_db)):
-    return db.query(models.Project).filter(models.Project.is_published.is_(True)).all()
+    projects = db.query(models.Project).filter(models.Project.is_published.is_(True)).all()
+    result = []
+    for project in projects:
+        output = schemas.PublicProjectOut.model_validate(project)
+        output.images = sorted(output.images, key=lambda image: (not image.is_cover, image.sort_order, image.id))
+        cover = next((image for image in output.images if image.is_cover), None)
+        if cover:
+            output.image_url = cover.image_url
+        result.append(output)
+    return result
 
 
 @app.post("/api/applications",
@@ -115,6 +126,10 @@ def create_application(request: Request,
     new_app = models.Application(
         **payload.model_dump(exclude={"service_id", "quantity"}),
         user_id=current_user.id if current_user else None,
+        service_id=service.id if payload.service_id is not None else None,
+        service_title=service.title if payload.service_id is not None else None,
+        quantity=payload.quantity,
+        unit=service.unit if payload.service_id is not None else None,
         estimated_cost=estimated_cost
     )
     db.add(new_app)
@@ -232,10 +247,25 @@ def admin_update_status(app_id: int,
                         payload: schemas.StatusUpdate,
                         db: Session = Depends(get_db),
                         ):
-    item = db.query(models.Application).filter(models.Application.id == app_id).first()
+    item = db.execute(
+        select(models.Application)
+        .where(models.Application.id == app_id)
+        .with_for_update()
+    ).scalar_one_or_none()
     if not item:
         raise HTTPException(status_code=404, detail="Заявка не найдена")
     item.status = payload.status
+    if payload.status == "Завершена" and item.project is None:
+        project = models.Project(
+            application_id=item.id,
+            title=item.service_title or f"Проект по заявке №{item.id}",
+            description=item.description,
+            quantity=item.quantity,
+            unit=item.unit,
+            area_sqm=float(item.quantity) if item.unit == "м²" and item.quantity is not None else None,
+            is_published=False,
+        )
+        db.add(project)
     db.commit()
     db.refresh(item)
     return item
@@ -280,17 +310,110 @@ def update_projects(project_id: int,
 
     changes = payload.model_dump(exclude_unset=True)
     for field, value in changes.items():
-        if value is None:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Поле {field} не может быть null",
-            )
-
-    for field, value in changes.items():
         setattr(item, field, value)
+    if item.is_published:
+        if item.application_id and not payload.public_description_checked:
+            raise HTTPException(status_code=422, detail="Подтвердите проверку публичного описания и адреса")
+        if not item.title or not item.description or not item.location or (not item.images and not item.image_url):
+            raise HTTPException(status_code=422, detail="Для публикации нужны название, описание, адрес и фотография")
+        if item.unit in ("м³", "пог. м", "шт."):
+            valid_volume = item.quantity is not None
+        else:
+            valid_volume = item.area_sqm is not None or item.quantity is not None
+        if not valid_volume:
+            raise HTTPException(status_code=422, detail="Не указаны объём выполненных работ или площадь")
     db.commit()
     db.refresh(item)
     return item
+
+@app.post("/api/admin/projects/{project_id}/images", response_model=schemas.ProjectImageOut,
+          dependencies=[Depends(require_admin)], status_code=201)
+def add_project_image(project_id: int, image_url: str, db: Session = Depends(get_db)):
+    project = db.execute(
+        select(models.Project).where(models.Project.id == project_id).with_for_update()
+    ).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Проект не найден")
+    if not image_url.startswith("/uploads/"):
+        raise HTTPException(status_code=422, detail="Недопустимый путь к фотографии")
+    relative_name = image_url.removeprefix("/uploads/")
+    candidate = (uploads.UPLOAD_DIR / relative_name).resolve()
+    upload_root = uploads.UPLOAD_DIR.resolve()
+    if candidate.parent != upload_root or not candidate.is_file() or Path(relative_name).name != relative_name:
+        raise HTTPException(status_code=422, detail="Фотография не найдена в upload-хранилище")
+    existing_images = db.execute(
+        select(models.ProjectImage).where(models.ProjectImage.project_id == project_id)
+        .with_for_update()
+    ).scalars().all()
+    image = models.ProjectImage(project_id=project_id, image_url=image_url,
+                                is_cover=not bool(existing_images), sort_order=len(existing_images))
+    db.add(image)
+    if not project.image_url:
+        project.image_url = image_url
+    db.commit(); db.refresh(image)
+    return image
+
+@app.delete("/api/admin/project-images/{image_id}", dependencies=[Depends(require_admin)])
+def delete_project_image(image_id: int, db: Session = Depends(get_db)):
+    image_ref = db.get(models.ProjectImage, image_id)
+    if not image_ref:
+        raise HTTPException(status_code=404, detail="Фотография не найдена")
+    project = db.execute(
+        select(models.Project).where(models.Project.id == image_ref.project_id).with_for_update()
+    ).scalar_one()
+    images = db.execute(
+        select(models.ProjectImage).where(models.ProjectImage.project_id == project.id)
+        .with_for_update()
+    ).scalars().all()
+    image = next((item for item in images if item.id == image_id), None)
+    if not image:
+        raise HTTPException(status_code=404, detail="Фотография не найдена")
+    if project.is_published and len(project.images) <= 1:
+        raise HTTPException(status_code=422, detail="Сначала снимите проект с публикации")
+    was_cover = image.is_cover
+    remaining = [item for item in images if item.id != image.id]
+    db.delete(image); db.flush()
+    if remaining:
+        cover = next((item for item in remaining if item.is_cover), None)
+        if was_cover or cover is None:
+            cover = remaining[0]
+        for item in remaining:
+            item.is_cover = item.id == cover.id
+        project.image_url = cover.image_url
+    else:
+        project.image_url = None
+    db.commit()
+    return {"message": "Фотография удалена"}
+
+@app.patch("/api/admin/project-images/{image_id}/cover", response_model=schemas.ProjectImageOut,
+           dependencies=[Depends(require_admin)])
+def set_project_cover(image_id: int, db: Session = Depends(get_db)):
+    image_ref = db.get(models.ProjectImage, image_id)
+    if not image_ref:
+        raise HTTPException(status_code=404, detail="Фотография не найдена")
+    project = db.execute(
+        select(models.Project).where(models.Project.id == image_ref.project_id).with_for_update()
+    ).scalar_one()
+    images = db.execute(
+        select(models.ProjectImage).where(models.ProjectImage.project_id == project.id)
+        .with_for_update()
+    ).scalars().all()
+    image = next((item for item in images if item.id == image_id), None)
+    if not image:
+        raise HTTPException(status_code=404, detail="Фотография не найдена")
+    db.execute(
+        update(models.ProjectImage)
+        .where(models.ProjectImage.project_id == project.id)
+        .values(is_cover=False)
+    )
+    db.execute(
+        update(models.ProjectImage)
+        .where(models.ProjectImage.id == image.id)
+        .values(is_cover=True)
+    )
+    project.image_url = image.image_url
+    db.commit(); db.refresh(image)
+    return image
 
 
 @app.post("/api/admin/services",
